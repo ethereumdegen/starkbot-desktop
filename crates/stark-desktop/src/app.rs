@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use iced::widget::{button, column, container, horizontal_rule, row, text, vertical_space};
+use iced::widget::{button, column, container, row, rule, space, text};
 use iced::{Color, Element, Length, Subscription, Task};
 
 use stark_core::data::config::AppConfig;
@@ -301,7 +301,7 @@ impl App {
         nav = nav.push(self.nav_button("Tools", Page::Tools));
         nav = nav.push(self.nav_button("Memories", Page::Memory));
         nav = nav.push(self.nav_button("Channels", Page::Channels));
-        nav = nav.push(horizontal_rule(1));
+        nav = nav.push(rule::horizontal(1));
         nav = nav.push(self.nav_button("Settings", Page::Settings));
 
         self.sidebar_container(column![header, nav].spacing(0))
@@ -323,7 +323,7 @@ impl App {
 
         let exit = container(
             column![
-                horizontal_rule(1),
+                rule::horizontal(1),
                 self.nav_button_styled(
                     "\u{2190} Exit",
                     Page::Home,
@@ -336,7 +336,7 @@ impl App {
         );
 
         self.sidebar_container(
-            column![header, nav, vertical_space(), exit].spacing(0),
+            column![header, nav, space(), exit].spacing(0),
         )
     }
 

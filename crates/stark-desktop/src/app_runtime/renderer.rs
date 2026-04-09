@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 
 use iced::widget::{
-    button, column, container, horizontal_rule, row, scrollable, text, text_input,
+    button, column, container, image, row, rule, scrollable, text, text_input,
+    markdown,
 };
 use iced::{Element, Length};
 
@@ -12,15 +13,56 @@ use crate::theme::Theme;
 use super::state::{AppState, StateValue};
 use super::types::AppMessage;
 
+/// Custom markdown viewer that renders images inline.
+pub struct ImageViewer<'a> {
+    pub image_cache: &'a HashMap<String, iced::widget::image::Handle>,
+}
+
+impl<'a> markdown::Viewer<'a, AppMessage> for ImageViewer<'a> {
+    fn on_link_click(url: markdown::Uri) -> AppMessage {
+        AppMessage::OpenUrl(url)
+    }
+
+    fn image(
+        &self,
+        settings: markdown::Settings,
+        url: &'a markdown::Uri,
+        title: &'a str,
+        _alt: &markdown::Text,
+    ) -> Element<'a, AppMessage> {
+        if let Some(handle) = self.image_cache.get(url.as_str()) {
+            container(
+                image(handle.clone())
+                    .width(Length::Fill),
+            )
+            .max_width(600)
+            .padding(settings.spacing.0)
+            .into()
+        } else {
+            // Image not yet loaded — show placeholder
+            let label = if title.is_empty() {
+                format!("Loading image...")
+            } else {
+                format!("Loading: {title}")
+            };
+            text(label)
+                .size(12)
+                .color(Theme::TEXT_MUTED)
+                .into()
+        }
+    }
+}
+
 pub fn render<'a>(
     nodes: &[DslNode],
     state: &AppState,
     scope: Option<&HashMap<String, StateValue>>,
     md_cache: &'a [Vec<iced::widget::markdown::Item>],
+    image_cache: &'a HashMap<String, iced::widget::image::Handle>,
 ) -> Vec<Element<'a, AppMessage>> {
     nodes
         .iter()
-        .flat_map(|node| render_node(node, state, scope, md_cache))
+        .flat_map(|node| render_node(node, state, scope, md_cache, image_cache))
         .collect()
 }
 
@@ -29,6 +71,7 @@ fn render_node<'a>(
     state: &AppState,
     scope: Option<&HashMap<String, StateValue>>,
     md_cache: &'a [Vec<iced::widget::markdown::Item>],
+    image_cache: &'a HashMap<String, iced::widget::image::Handle>,
 ) -> Vec<Element<'a, AppMessage>> {
     match node {
         DslNode::Widget {
@@ -36,7 +79,7 @@ fn render_node<'a>(
             props,
             children,
         } => {
-            vec![render_widget(widget_type, props, children, state, scope, md_cache)]
+            vec![render_widget(widget_type, props, children, state, scope, md_cache, image_cache)]
         }
         DslNode::ForLoop {
             item,
@@ -71,7 +114,7 @@ fn render_node<'a>(
                         "__loop_index".to_string(),
                         StateValue::String(idx.to_string()),
                     );
-                    render(body, state, Some(&prefixed), md_cache)
+                    render(body, state, Some(&prefixed), md_cache, image_cache)
                 })
                 .collect()
         }
@@ -90,9 +133,9 @@ fn render_node<'a>(
             };
 
             if cond_val {
-                render(then_body, state, scope, md_cache)
+                render(then_body, state, scope, md_cache, image_cache)
             } else {
-                render(else_body, state, scope, md_cache)
+                render(else_body, state, scope, md_cache, image_cache)
             }
         }
     }
@@ -165,10 +208,11 @@ fn render_widget<'a>(
     state: &AppState,
     scope: Option<&HashMap<String, StateValue>>,
     md_cache: &'a [Vec<iced::widget::markdown::Item>],
+    image_cache: &'a HashMap<String, iced::widget::image::Handle>,
 ) -> Element<'a, AppMessage> {
     match widget_type {
         WidgetType::Column => {
-            let child_elements = render(children, state, scope, md_cache);
+            let child_elements = render(children, state, scope, md_cache, image_cache);
             let mut col = iced::widget::Column::new();
             for child in child_elements {
                 col = col.push(child);
@@ -197,7 +241,7 @@ fn render_widget<'a>(
         }
 
         WidgetType::Row => {
-            let child_elements = render(children, state, scope, md_cache);
+            let child_elements = render(children, state, scope, md_cache, image_cache);
             let mut r = iced::widget::Row::new();
             for child in child_elements {
                 r = r.push(child);
@@ -226,7 +270,7 @@ fn render_widget<'a>(
         }
 
         WidgetType::Container => {
-            let child_elements = render(children, state, scope, md_cache);
+            let child_elements = render(children, state, scope, md_cache, image_cache);
             let inner: Element<'a, AppMessage> = if child_elements.len() == 1 {
                 child_elements.into_iter().next().unwrap()
             } else {
@@ -273,7 +317,7 @@ fn render_widget<'a>(
         }
 
         WidgetType::Scrollable => {
-            let child_elements = render(children, state, scope, md_cache);
+            let child_elements = render(children, state, scope, md_cache, image_cache);
             let mut col = iced::widget::Column::new();
             for child in child_elements {
                 col = col.push(child);
@@ -412,7 +456,7 @@ fn render_widget<'a>(
                     height = *s;
                 }
             }
-            horizontal_rule(height as u16).into()
+            rule::horizontal(height).into()
         }
 
         WidgetType::Markdown => {
@@ -422,14 +466,16 @@ fn render_widget<'a>(
                 .and_then(|v| v.as_str().parse::<usize>().ok());
 
             if let Some(items) = idx.and_then(|i| md_cache.get(i)) {
-                iced::widget::markdown::view(
+                let viewer = ImageViewer { image_cache };
+                markdown::view_with(
                     items,
-                    iced::widget::markdown::Settings::default(),
-                    iced::widget::markdown::Style::from_palette(
-                        iced::Theme::Dark.palette(),
+                    markdown::Settings::with_style(
+                        markdown::Style::from_palette(
+                            iced::Theme::Dark.palette(),
+                        ),
                     ),
+                    &viewer,
                 )
-                .map(|url| AppMessage::OpenUrl(url.to_string()))
                 .into()
             } else {
                 // Fallback: resolve content as plain text

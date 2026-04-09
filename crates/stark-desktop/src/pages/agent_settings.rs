@@ -1,4 +1,4 @@
-use iced::widget::{button, column, container, horizontal_rule, pick_list, row, scrollable, text, text_input};
+use iced::widget::{button, column, container, pick_list, row, rule, scrollable, text, text_input};
 use iced::{Element, Length};
 
 use stark_core::data::config::AppConfig;
@@ -309,9 +309,9 @@ pub fn view(state: &SettingsState) -> Element<'_, SettingsMessage> {
         scrollable(
             column![
                 provider_section,
-                horizontal_rule(1),
+                rule::horizontal(1),
                 keys_col,
-                horizontal_rule(1),
+                rule::horizontal(1),
                 save_row,
             ]
             .spacing(20)

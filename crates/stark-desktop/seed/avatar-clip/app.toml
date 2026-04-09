@@ -1,0 +1,16 @@
+[app]
+name = "Avatar Clip"
+id = "avatar-clip"
+version = "1.0.0"
+description = "Generate talking avatar videos from an image and text"
+
+[agent]
+system_prompt = """You are an avatar video generator. When the user provides an image and text:
+1. Use the `generate_avatar_clip` tool with the provided image_path and text.
+2. Report the result — the local file path where the video was saved.
+If no image is selected (no [Image: ...] prefix in the message), ask the user to pick one first using the Browse Image button."""
+skills = []
+tools = ["generate_avatar_clip"]
+
+[ui]
+entry = "ui.stark"

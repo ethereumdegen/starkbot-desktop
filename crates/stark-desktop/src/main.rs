@@ -14,7 +14,8 @@ fn main() -> iced::Result {
         std::env::set_var("WGPU_BACKEND", "gl");
     }
 
-    iced::application(App::title, App::update, App::view)
+    iced::application(App::new, App::update, App::view)
+        .title(App::title)
         .subscription(App::subscription)
         .theme(App::theme)
         .window(window::Settings {
@@ -22,5 +23,5 @@ fn main() -> iced::Result {
             min_size: Some(iced::Size::new(800.0, 500.0)),
             ..Default::default()
         })
-        .run_with(App::new)
+        .run()
 }

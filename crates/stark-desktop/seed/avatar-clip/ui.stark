@@ -1,0 +1,32 @@
+column(spacing=0, fill) {
+  container(padding=[20,20,10,20]) {
+    text("Avatar Clip", size=24, color=text_primary)
+  }
+
+  scrollable(fill) {
+    column(spacing=8, padding=[0,20]) {
+      @for message in messages {
+        container(fill_width, padding=[12,12,12,12], bg=bg_surface, radius=8) {
+          column(spacing=4) {
+            text(message.label, size=11, color=message.color)
+            markdown(message.content)
+          }
+        }
+      }
+      @if is_loading {
+        text("Generating avatar clip...", size=13, color=text_muted)
+      }
+    }
+  }
+
+  column(spacing=8, padding=[12,12,12,12], bg=bg_sidebar) {
+    row(spacing=8, align=center) {
+      button("Browse Image", on_press=pick_image, bg=bg_surface, color=text_primary, radius=6)
+      text(image_name, size=13, color=text_secondary)
+    }
+    row(spacing=8, align=center) {
+      text_input("Enter text to speak...", bind=input, on_submit=send, fill_width)
+      button("Generate", on_press=send, bg=accent, color=white, radius=6)
+    }
+  }
+}

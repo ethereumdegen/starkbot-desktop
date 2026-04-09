@@ -35,6 +35,7 @@ pub struct AppInstance {
     pub skill_bodies: Vec<String>,
     pub parsed_skills: Vec<Skill>,
     pub markdown_cache: Vec<Vec<iced::widget::markdown::Item>>,
+    pub image_cache: HashMap<String, iced::widget::image::Handle>,
 }
 
 impl AppInstance {
@@ -80,6 +81,8 @@ impl AppInstance {
         state.set_str("input".into(), String::new());
         state.set_bool("is_loading".into(), false);
         state.set("messages".into(), StateValue::List(Vec::new()));
+        state.set_str("image_path".into(), String::new());
+        state.set_str("image_name".into(), "No image selected".to_string());
 
         Ok(Self {
             manifest,
@@ -90,6 +93,7 @@ impl AppInstance {
             skill_bodies,
             parsed_skills,
             markdown_cache: Vec::new(),
+            image_cache: HashMap::new(),
         })
     }
 
@@ -102,7 +106,7 @@ impl AppInstance {
     }
 
     pub fn view(&self) -> Element<'_, AppMessage> {
-        let elements = renderer::render(&self.ast, &self.state, None, &self.markdown_cache);
+        let elements = renderer::render(&self.ast, &self.state, None, &self.markdown_cache, &self.image_cache);
         let mut col = iced::widget::Column::new()
             .width(iced::Length::Fill)
             .height(iced::Length::Fill);
@@ -123,8 +127,42 @@ impl AppInstance {
                 self.state.set_str(key, value);
                 Task::none()
             }
+            AppMessage::PickFile(_key) => {
+                Task::perform(
+                    async {
+                        let handle = rfd::AsyncFileDialog::new()
+                            .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
+                            .set_title("Select a portrait image")
+                            .pick_file()
+                            .await;
+                        match handle {
+                            Some(f) => {
+                                let path = f.path().to_string_lossy().to_string();
+                                let name = f.file_name();
+                                (path, name)
+                            }
+                            None => (String::new(), String::new()),
+                        }
+                    },
+                    |(path, name)| {
+                        if path.is_empty() {
+                            AppMessage::Action("noop".into())
+                        } else {
+                            AppMessage::FileSelected(path, name)
+                        }
+                    },
+                )
+            }
+            AppMessage::FileSelected(path, name) => {
+                self.state.set_str("image_path".into(), path);
+                self.state.set_str("image_name".into(), name);
+                Task::none()
+            }
             AppMessage::Action(action) => match action.as_str() {
                 "send" => self.handle_send(config, store),
+                "pick_image" => {
+                    Task::done(AppMessage::PickFile("image_path".into()))
+                }
                 "clear" => {
                     self.state
                         .set("messages".into(), StateValue::List(Vec::new()));
@@ -140,6 +178,15 @@ impl AppInstance {
             },
             AppMessage::OpenUrl(url) => {
                 let _ = open::that(&url);
+                Task::none()
+            }
+            AppMessage::ImageDownloaded(url, bytes) => {
+                if !bytes.is_empty() {
+                    self.image_cache.insert(
+                        url,
+                        iced::widget::image::Handle::from_bytes(bytes),
+                    );
+                }
                 Task::none()
             }
             AppMessage::AgentResponse(event) => {
@@ -159,9 +206,10 @@ impl AppInstance {
                             "color".into(),
                             StateValue::String("success".into()),
                         );
-                        self.markdown_cache.push(
-                            iced::widget::markdown::parse(&content).collect(),
-                        );
+                        let items: Vec<_> =
+                            iced::widget::markdown::parse(&content).collect();
+                        let download_tasks = self.download_new_images(&items);
+                        self.markdown_cache.push(items);
                         self.state.push_to_list("messages", item);
 
                         self.agent_context.add_message(AiChatMessage {
@@ -170,6 +218,7 @@ impl AppInstance {
                             tool_call_id: None,
                             tool_calls: None,
                         });
+                        download_tasks
                     }
                     OrchestratorEvent::Error(e) => {
                         let mut item = HashMap::new();
@@ -180,11 +229,11 @@ impl AppInstance {
                             iced::widget::markdown::parse(&e).collect(),
                         );
                         self.state.push_to_list("messages", item);
+                        Task::none()
                     }
-                    OrchestratorEvent::Done => {}
-                    _ => {}
+                    OrchestratorEvent::Done => Task::none(),
+                    _ => Task::none(),
                 }
-                Task::none()
             }
         }
     }
@@ -198,6 +247,14 @@ impl AppInstance {
         self.state.set_str("input".into(), String::new());
         self.state.set_bool("is_loading".into(), true);
 
+        // If an image is selected, include the path in the message to the agent
+        let image_path = self.state.get_str("image_path");
+        let agent_text = if !image_path.is_empty() {
+            format!("[Image: {image_path}]\n{user_text}")
+        } else {
+            user_text.clone()
+        };
+
         let mut item = HashMap::new();
         item.insert("label".into(), StateValue::String("You".into()));
         item.insert("content".into(), StateValue::String(user_text.clone()));
@@ -209,7 +266,7 @@ impl AppInstance {
 
         self.agent_context.add_message(AiChatMessage {
             role: MessageRole::User,
-            content: user_text,
+            content: agent_text,
             tool_call_id: None,
             tool_calls: None,
         });
@@ -228,6 +285,33 @@ impl AppInstance {
             run_agent(config, store, messages, system_prompt, tool_reg),
             AppMessage::AgentResponse,
         )
+    }
+
+    fn download_new_images(&self, items: &[iced::widget::markdown::Item]) -> Task<AppMessage> {
+        let mut tasks = Vec::new();
+        for item in items {
+            if let iced::widget::markdown::Item::Image { url, .. } = item {
+                if !self.image_cache.contains_key(url) && url.starts_with("http") {
+                    let url = url.clone();
+                    tasks.push(Task::perform(
+                        download_image(url.clone()),
+                        move |bytes| AppMessage::ImageDownloaded(url.clone(), bytes),
+                    ));
+                }
+            }
+        }
+        if tasks.is_empty() {
+            Task::none()
+        } else {
+            Task::batch(tasks)
+        }
+    }
+}
+
+async fn download_image(url: String) -> Vec<u8> {
+    match reqwest::get(&url).await {
+        Ok(resp) => resp.bytes().await.map(|b| b.to_vec()).unwrap_or_default(),
+        Err(_) => Vec::new(),
     }
 }
 

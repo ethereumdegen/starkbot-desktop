@@ -1,6 +1,6 @@
-use iced::event::Status;
 use iced::mouse;
 use iced::widget::canvas;
+use iced::widget::Action;
 use iced::{Color, Point, Rectangle, Renderer, Theme, Vector};
 
 use crate::pages::memory::MemoryMessage;
@@ -44,10 +44,10 @@ impl<'a> canvas::Program<MemoryMessage> for GraphProgram<'a> {
     fn update(
         &self,
         state: &mut GraphInteraction,
-        event: canvas::Event,
+        event: &canvas::Event,
         bounds: Rectangle,
         cursor: mouse::Cursor,
-    ) -> (Status, Option<MemoryMessage>) {
+    ) -> Option<Action<MemoryMessage>> {
         let cursor_pos = match cursor.position_in(bounds) {
             Some(pos) => pos,
             None => {
@@ -55,49 +55,45 @@ impl<'a> canvas::Program<MemoryMessage> for GraphProgram<'a> {
                 if state.dragging.is_some() || state.is_panning {
                     state.dragging = None;
                     state.is_panning = false;
-                    return (Status::Captured, Some(MemoryMessage::GraphDragEnd));
+                    return Some(Action::publish(MemoryMessage::GraphDragEnd).and_capture());
                 }
-                return (Status::Ignored, None);
+                return None;
             }
         };
 
         // Convert screen coords to world coords
         let world = screen_to_world(cursor_pos, bounds, state.pan_offset, state.zoom);
 
-        match event {
+        match *event {
             canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 // Check if clicking on a node
                 if let Some(idx) = hit_test(&self.simulation.nodes, world) {
                     state.dragging = Some(idx);
                     state.last_cursor = Some(cursor_pos);
-                    let node_id = self.simulation.nodes[idx].id;
-                    return (
-                        Status::Captured,
-                        Some(MemoryMessage::GraphDragStart(idx, world.x, world.y)),
+                    return Some(
+                        Action::publish(MemoryMessage::GraphDragStart(idx, world.x, world.y))
+                            .and_capture(),
                     );
                 } else {
                     // Start panning
                     state.is_panning = true;
                     state.last_cursor = Some(cursor_pos);
-                    return (Status::Captured, None);
+                    return Some(Action::capture());
                 }
             }
 
             canvas::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                if let Some(idx) = state.dragging.take() {
+                if let Some(_idx) = state.dragging.take() {
                     state.is_panning = false;
-                    // If we didn't move much, treat as click → select
-                    let node_id = self.simulation.nodes[idx].id;
-                    return (
-                        Status::Captured,
-                        Some(MemoryMessage::GraphDragEnd),
+                    return Some(
+                        Action::publish(MemoryMessage::GraphDragEnd).and_capture(),
                     );
                 }
                 if state.is_panning {
                     state.is_panning = false;
-                    return (Status::Captured, None);
+                    return Some(Action::capture());
                 }
-                (Status::Ignored, None)
+                None
             }
 
             canvas::Event::Mouse(mouse::Event::CursorMoved { .. }) => {
@@ -106,9 +102,9 @@ impl<'a> canvas::Program<MemoryMessage> for GraphProgram<'a> {
 
                 if let Some(idx) = state.dragging {
                     // Dragging a node — update its fixed position
-                    return (
-                        Status::Captured,
-                        Some(MemoryMessage::GraphDragMove(idx, world.x, world.y)),
+                    return Some(
+                        Action::publish(MemoryMessage::GraphDragMove(idx, world.x, world.y))
+                            .and_capture(),
                     );
                 }
 
@@ -121,10 +117,10 @@ impl<'a> canvas::Program<MemoryMessage> for GraphProgram<'a> {
                         state.pan_offset = state.pan_offset + delta;
                     }
                     state.last_cursor = Some(cursor_pos);
-                    return (Status::Captured, None);
+                    return Some(Action::capture());
                 }
 
-                (Status::Ignored, None)
+                None
             }
 
             canvas::Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
@@ -148,10 +144,10 @@ impl<'a> canvas::Program<MemoryMessage> for GraphProgram<'a> {
                     cursor_offset.y - factor * (cursor_offset.y - state.pan_offset.y),
                 );
 
-                (Status::Captured, None)
+                Some(Action::capture())
             }
 
-            _ => (Status::Ignored, None),
+            _ => None,
         }
     }
 
@@ -223,7 +219,7 @@ impl<'a> canvas::Program<MemoryMessage> for GraphProgram<'a> {
                     position: Point::new(node.x, node.y + node.radius + 8.0),
                     color: Color::from_rgb(0.93, 0.93, 0.96),
                     size: (12.0 / state.zoom).into(), // counter-scale so text stays readable
-                    horizontal_alignment: iced::alignment::Horizontal::Center,
+                    align_x: iced::Alignment::Center.into(),
                     ..canvas::Text::default()
                 });
             }

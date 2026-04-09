@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use iced::widget::{
-    button, canvas, column, container, horizontal_rule, row, scrollable, text, text_input,
+    button, canvas, column, container, row, rule, scrollable, text, text_input,
 };
 use iced::{Element, Length};
 
@@ -552,7 +552,7 @@ fn detail_view(state: &MemoryState) -> Element<'_, MemoryMessage> {
         ]
         .spacing(6);
 
-        detail_col = detail_col.push(horizontal_rule(1));
+        detail_col = detail_col.push(rule::horizontal(1));
 
         if let Some(ref cat) = mem.meta.category {
             detail_col = detail_col.push(
@@ -598,7 +598,7 @@ fn detail_view(state: &MemoryState) -> Element<'_, MemoryMessage> {
         }
 
         if !assocs.is_empty() {
-            detail_col = detail_col.push(horizontal_rule(1));
+            detail_col = detail_col.push(rule::horizontal(1));
             detail_col = detail_col.push(
                 text("Associations")
                     .size(14)
@@ -635,7 +635,7 @@ fn detail_view(state: &MemoryState) -> Element<'_, MemoryMessage> {
             }
         }
 
-        detail_col = detail_col.push(horizontal_rule(1));
+        detail_col = detail_col.push(rule::horizontal(1));
         detail_col = detail_col.push(
             button(text("Delete Memory").size(13).color(Theme::ERROR))
                 .on_press(MemoryMessage::DeleteMemory(mem.meta.id))

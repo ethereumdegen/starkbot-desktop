@@ -5,10 +5,12 @@ edition = "2021"
 
 [dependencies]
 stark-core = { path = "../stark-core" }
-iced = { version = "0.13", features = ["tokio", "canvas", "markdown", "image"] }
+iced = { version = "0.14", features = ["tokio", "canvas", "markdown", "image"] }
 rand = "0.8"
 uuid = { version = "1", features = ["v4"] }
 tokio = { version = "1", features = ["full"] }
 rust-embed = "8"
 dirs = "5"
 open = "5"
+reqwest = { version = "0.12", features = ["rustls-tls"], default-features = false }
+rfd = "0.15"

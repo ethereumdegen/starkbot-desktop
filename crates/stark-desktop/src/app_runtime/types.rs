@@ -6,4 +6,7 @@ pub enum AppMessage {
     SetField(String, String),
     AgentResponse(OrchestratorEvent),
     OpenUrl(String),
+    ImageDownloaded(String, Vec<u8>),
+    PickFile(String),
+    FileSelected(String, String),
 }

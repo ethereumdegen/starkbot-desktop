@@ -38,7 +38,12 @@ impl ToolRegistry {
             builtin::generate_image::GenerateImageTool::new(data_store.clone()),
         ));
         registry.register(Arc::new(
-            builtin::generate_image::EvolveLogoTool::new(data_store),
+            builtin::generate_image::EvolveLogoTool::new(data_store.clone()),
+        ));
+
+        // Avatar clip tool (OpenAI TTS + fal.ai Aurora)
+        registry.register(Arc::new(
+            builtin::avatar_clip::AvatarClipTool::new(data_store),
         ));
 
         // Unified memory CLI tool (replaces individual memory_search/read/graph/associate/merge)
