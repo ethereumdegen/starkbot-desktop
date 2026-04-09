@@ -1,0 +1,26 @@
+column(spacing=0, fill) {
+  container(padding=[20,20,10,20]) {
+    text("Chat", size=24, color=text_primary)
+  }
+
+  scrollable(fill) {
+    column(spacing=8, padding=[0,20]) {
+      @for message in messages {
+        container(fill_width, padding=[12,12,12,12], bg=bg_surface, radius=8) {
+          column(spacing=4) {
+            text(message.label, size=11, color=message.color)
+            markdown(message.content)
+          }
+        }
+      }
+      @if is_loading {
+        text("Thinking...", size=13, color=text_muted)
+      }
+    }
+  }
+
+  row(spacing=8, align=center, padding=[12,12,12,12], bg=bg_sidebar) {
+    text_input("Type a message...", bind=input, on_submit=send, fill_width)
+    button("Send", on_press=send, bg=accent, color=white, radius=6)
+  }
+}

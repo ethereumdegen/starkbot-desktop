@@ -1,0 +1,8 @@
+[workspace]
+members = [
+    "crates/stark-core",
+    "crates/stark-desktop",
+    "crates/starkbot-cli",
+]
+resolver = "2"
+default-members = ["crates/stark-desktop"]

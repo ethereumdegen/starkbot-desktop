@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Starkbot Memory Graph</title>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #1b1b22;
+    color: #ededf4;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace;
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+}
+
+#sidebar {
+    width: 320px;
+    min-width: 320px;
+    background: #141418;
+    border-right: 1px solid #2a2a35;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+}
+
+#sidebar h1 {
+    font-size: 18px;
+    padding: 16px;
+    color: #5c85fa;
+    border-bottom: 1px solid #2a2a35;
+}
+
+.sidebar-section {
+    padding: 12px 16px;
+    border-bottom: 1px solid #2a2a35;
+}
+
+.sidebar-section h3 {
+    font-size: 12px;
+    text-transform: uppercase;
+    color: #9999aa;
+    margin-bottom: 8px;
+    letter-spacing: 0.5px;
+}
+
+#search-input {
+    width: 100%;
+    padding: 8px 12px;
+    background: #21212a;
+    border: 1px solid #2a2a35;
+    border-radius: 6px;
+    color: #ededf4;
+    font-size: 13px;
+    outline: none;
+}
+#search-input:focus { border-color: #5c85fa; }
+
+#stats-list, #node-detail {
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+#stats-list span { color: #5c85fa; font-weight: bold; }
+
+#node-detail { display: none; }
+#node-detail .field { margin-bottom: 6px; }
+#node-detail .label { color: #9999aa; font-size: 11px; text-transform: uppercase; }
+#node-detail .value { color: #ededf4; word-break: break-word; }
+#node-detail .content-preview {
+    background: #21212a;
+    padding: 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    max-height: 200px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+}
+
+.legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+    font-size: 12px;
+}
+
+.legend-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.legend-line {
+    width: 20px;
+    height: 3px;
+    border-radius: 2px;
+    flex-shrink: 0;
+}
+
+.action-btn {
+    display: block;
+    width: 100%;
+    padding: 8px;
+    margin-bottom: 6px;
+    background: #21212a;
+    border: 1px solid #2a2a35;
+    border-radius: 6px;
+    color: #ededf4;
+    font-size: 12px;
+    cursor: pointer;
+    text-align: left;
+}
+.action-btn:hover { background: #2a2a35; border-color: #5c85fa; }
+
+#graph-container {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+}
+
+svg { width: 100%; height: 100%; }
+
+.node-label {
+    font-size: 10px;
+    fill: #9999aa;
+    pointer-events: none;
+    text-anchor: middle;
+}
+
+.link { fill: none; }
+
+.node-highlight { stroke: #ffdd57; stroke-width: 3px; }
+
+#tooltip {
+    position: absolute;
+    display: none;
+    background: #21212a;
+    border: 1px solid #2a2a35;
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 12px;
+    pointer-events: none;
+    max-width: 300px;
+    z-index: 10;
+}
+</style>
+</head>
+<body>
+
+<div id="sidebar">
+    <h1>Memory Graph</h1>
+
+    <div class="sidebar-section">
+        <h3>Search</h3>
+        <input type="text" id="search-input" placeholder="Search memories...">
+    </div>
+
+    <div class="sidebar-section">
+        <h3>Stats</h3>
+        <div id="stats-list">Loading...</div>
+    </div>
+
+    <div class="sidebar-section" id="node-detail">
+        <h3>Selected Node</h3>
+        <div class="field">
+            <div class="label">ID</div>
+            <div class="value" id="detail-id"></div>
+        </div>
+        <div class="field">
+            <div class="label">Type</div>
+            <div class="value" id="detail-type"></div>
+        </div>
+        <div class="field">
+            <div class="label">Category</div>
+            <div class="value" id="detail-category"></div>
+        </div>
+        <div class="field">
+            <div class="label">Importance</div>
+            <div class="value" id="detail-importance"></div>
+        </div>
+        <div class="field">
+            <div class="label">Content</div>
+            <div class="content-preview" id="detail-content"></div>
+        </div>
+    </div>
+
+    <div class="sidebar-section">
+        <h3>Node Legend</h3>
+        <div class="legend-item"><span class="legend-dot" style="background:#5c85fa"></span> daily_log</div>
+        <div class="legend-item"><span class="legend-dot" style="background:#a855f7"></span> long_term</div>
+        <div class="legend-item"><span class="legend-dot" style="background:#4cc98a"></span> session_summary</div>
+        <div class="legend-item"><span class="legend-dot" style="background:#f5b731"></span> compaction</div>
+    </div>
+
+    <div class="sidebar-section">
+        <h3>Edge Legend</h3>
+        <div class="legend-item"><span class="legend-line" style="background:#64748b"></span> related</div>
+        <div class="legend-item"><span class="legend-line" style="background:#ef4444"></span> caused_by</div>
+        <div class="legend-item"><span class="legend-line" style="background:#f97316"></span> contradicts</div>
+        <div class="legend-item"><span class="legend-line" style="background:#eab308"></span> supersedes</div>
+        <div class="legend-item"><span class="legend-line" style="background:#06b6d4"></span> part_of</div>
+        <div class="legend-item"><span class="legend-line" style="background:#8b5cf6"></span> references</div>
+        <div class="legend-item"><span class="legend-line" style="background:#14b8a6"></span> temporal</div>
+    </div>
+
+    <div class="sidebar-section">
+        <h3>Actions</h3>
+        <button class="action-btn" id="btn-refresh">Refresh Graph</button>
+        <button class="action-btn" id="btn-backfill">Backfill Embeddings</button>
+        <button class="action-btn" id="btn-rebuild">Rebuild Associations</button>
+    </div>
+</div>
+
+<div id="graph-container">
+    <svg id="graph-svg"></svg>
+    <div id="tooltip"></div>
+</div>
+
+<script>
+const NODE_COLORS = {
+    daily_log: '#5c85fa',
+    long_term: '#a855f7',
+    session_summary: '#4cc98a',
+    compaction: '#f5b731',
+};
+
+const EDGE_COLORS = {
+    related: '#64748b',
+    caused_by: '#ef4444',
+    contradicts: '#f97316',
+    supersedes: '#eab308',
+    part_of: '#06b6d4',
+    references: '#8b5cf6',
+    temporal: '#14b8a6',
+    agent_subtype: '#64748b',
+};
+
+let simulation, svg, g, linkGroup, nodeGroup, labelGroup;
+let nodes = [], links = [];
+let selectedNode = null;
+
+function init() {
+    svg = d3.select('#graph-svg');
+    const container = document.getElementById('graph-container');
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+
+    g = svg.append('g');
+
+    // Arrow markers for directed edges
+    const defs = svg.append('defs');
+    Object.entries(EDGE_COLORS).forEach(([type, color]) => {
+        defs.append('marker')
+            .attr('id', `arrow-${type}`)
+            .attr('viewBox', '0 -5 10 10')
+            .attr('refX', 20)
+            .attr('refY', 0)
+            .attr('markerWidth', 6)
+            .attr('markerHeight', 6)
+            .attr('orient', 'auto')
+            .append('path')
+            .attr('d', 'M0,-5L10,0L0,5')
+            .attr('fill', color);
+    });
+
+    linkGroup = g.append('g').attr('class', 'links');
+    nodeGroup = g.append('g').attr('class', 'nodes');
+    labelGroup = g.append('g').attr('class', 'labels');
+
+    // Zoom/pan
+    const zoom = d3.zoom()
+        .scaleExtent([0.1, 4])
+        .on('zoom', (event) => g.attr('transform', event.transform));
+    svg.call(zoom);
+
+    simulation = d3.forceSimulation()
+        .force('link', d3.forceLink().id(d => d.id).distance(80))
+        .force('charge', d3.forceManyBody().strength(-200))
+        .force('center', d3.forceCenter(width / 2, height / 2))
+        .force('collision', d3.forceCollide().radius(d => nodeSize(d) + 5));
+
+    loadGraph();
+    loadStats();
+
+    // Search
+    document.getElementById('search-input').addEventListener('input', onSearch);
+
+    // Actions
+    document.getElementById('btn-refresh').addEventListener('click', loadGraph);
+    document.getElementById('btn-backfill').addEventListener('click', () => {
+        fetch('/api/memory/backfill', { method: 'POST' })
+            .then(r => r.json())
+            .then(d => alert(JSON.stringify(d)))
+            .catch(e => alert('Error: ' + e));
+    });
+    document.getElementById('btn-rebuild').addEventListener('click', () => {
+        fetch('/api/memory/rebuild-assoc', { method: 'POST' })
+            .then(r => r.json())
+            .then(d => alert(JSON.stringify(d)))
+            .catch(e => alert('Error: ' + e));
+    });
+}
+
+function nodeSize(d) {
+    const imp = d.importance || 0.5;
+    return 5 + imp * 14;
+}
+
+function nodeColor(d) {
+    return NODE_COLORS[d.memory_type] || '#64748b';
+}
+
+function edgeColor(d) {
+    return EDGE_COLORS[d.association_type] || '#64748b';
+}
+
+function edgeWidth(d) {
+    return 1 + (d.strength || 0.5) * 2;
+}
+
+function loadGraph() {
+    fetch('/api/memory/graph')
+        .then(r => r.json())
+        .then(data => {
+            nodes = data.nodes || [];
+            links = data.edges || [];
+
+            // Create node map for link resolution
+            const nodeMap = new Map(nodes.map(n => [n.id, n]));
+
+            // Filter links to only valid node references
+            links = links.filter(l => nodeMap.has(l.source) && nodeMap.has(l.target));
+
+            updateGraph();
+        })
+        .catch(e => console.error('Failed to load graph:', e));
+}
+
+function loadStats() {
+    fetch('/api/memory/stats')
+        .then(r => r.json())
+        .then(stats => {
+            document.getElementById('stats-list').innerHTML = `
+                Memories: <span>${stats.total_memories}</span><br>
+                Associations: <span>${stats.total_associations}</span><br>
+                With Embeddings: <span>${stats.memories_with_embeddings}</span>
+            `;
+        })
+        .catch(() => {
+            document.getElementById('stats-list').innerHTML = 'Failed to load stats';
+        });
+}
+
+function updateGraph() {
+    // Links
+    const link = linkGroup.selectAll('line').data(links, d => `${d.source}-${d.target}`);
+    link.exit().remove();
+    const linkEnter = link.enter().append('line')
+        .attr('class', 'link')
+        .attr('stroke', edgeColor)
+        .attr('stroke-width', edgeWidth)
+        .attr('stroke-opacity', 0.6)
+        .attr('marker-end', d => `url(#arrow-${d.association_type || 'related'})`);
+
+    // Nodes
+    const node = nodeGroup.selectAll('circle').data(nodes, d => d.id);
+    node.exit().remove();
+    const nodeEnter = node.enter().append('circle')
+        .attr('r', nodeSize)
+        .attr('fill', nodeColor)
+        .attr('stroke', '#1b1b22')
+        .attr('stroke-width', 1.5)
+        .attr('cursor', 'pointer')
+        .on('click', (event, d) => selectNode(d))
+        .on('mouseover', (event, d) => showTooltip(event, d))
+        .on('mouseout', hideTooltip)
+        .call(d3.drag()
+            .on('start', dragStart)
+            .on('drag', dragging)
+            .on('end', dragEnd));
+
+    // Labels
+    const label = labelGroup.selectAll('text').data(nodes, d => d.id);
+    label.exit().remove();
+    const labelEnter = label.enter().append('text')
+        .attr('class', 'node-label')
+        .attr('dy', d => nodeSize(d) + 14)
+        .text(d => {
+            const preview = d.content || '';
+            return preview.length > 20 ? preview.slice(0, 20) + '...' : preview;
+        });
+
+    // Update simulation
+    simulation.nodes(nodes).on('tick', () => {
+        linkGroup.selectAll('line')
+            .attr('x1', d => d.source.x).attr('y1', d => d.source.y)
+            .attr('x2', d => d.target.x).attr('y2', d => d.target.y);
+        nodeGroup.selectAll('circle')
+            .attr('cx', d => d.x).attr('cy', d => d.y);
+        labelGroup.selectAll('text')
+            .attr('x', d => d.x).attr('y', d => d.y);
+    });
+    simulation.force('link').links(links);
+    simulation.alpha(1).restart();
+}
+
+function selectNode(d) {
+    // Remove previous highlight
+    nodeGroup.selectAll('circle').classed('node-highlight', false);
+
+    // Highlight selected
+    nodeGroup.selectAll('circle')
+        .filter(n => n.id === d.id)
+        .classed('node-highlight', true);
+
+    selectedNode = d;
+    const detail = document.getElementById('node-detail');
+    detail.style.display = 'block';
+    document.getElementById('detail-id').textContent = d.id;
+    document.getElementById('detail-type').textContent = d.memory_type;
+    document.getElementById('detail-category').textContent = d.category || '—';
+    document.getElementById('detail-importance').textContent = (d.importance || 0.5).toFixed(2);
+    document.getElementById('detail-content').textContent = d.content || '';
+}
+
+function showTooltip(event, d) {
+    const tooltip = document.getElementById('tooltip');
+    const preview = (d.content || '').slice(0, 100);
+    tooltip.innerHTML = `<strong>#${d.id}</strong> [${d.memory_type}]<br>${preview}`;
+    tooltip.style.display = 'block';
+    tooltip.style.left = (event.pageX + 10) + 'px';
+    tooltip.style.top = (event.pageY - 10) + 'px';
+}
+
+function hideTooltip() {
+    document.getElementById('tooltip').style.display = 'none';
+}
+
+function onSearch(e) {
+    const query = e.target.value.toLowerCase();
+    if (!query) {
+        nodeGroup.selectAll('circle').attr('opacity', 1);
+        linkGroup.selectAll('line').attr('opacity', 0.6);
+        labelGroup.selectAll('text').attr('opacity', 1);
+        return;
+    }
+
+    const matchIds = new Set();
+    nodes.forEach(n => {
+        const content = (n.content || '').toLowerCase();
+        const cat = (n.category || '').toLowerCase();
+        if (content.includes(query) || cat.includes(query)) {
+            matchIds.add(n.id);
+        }
+    });
+
+    nodeGroup.selectAll('circle')
+        .attr('opacity', d => matchIds.has(d.id) ? 1 : 0.15);
+    labelGroup.selectAll('text')
+        .attr('opacity', d => matchIds.has(d.id) ? 1 : 0.1);
+    linkGroup.selectAll('line')
+        .attr('opacity', d => {
+            const s = typeof d.source === 'object' ? d.source.id : d.source;
+            const t = typeof d.target === 'object' ? d.target.id : d.target;
+            return (matchIds.has(s) || matchIds.has(t)) ? 0.6 : 0.05;
+        });
+}
+
+function dragStart(event, d) {
+    if (!event.active) simulation.alphaTarget(0.3).restart();
+    d.fx = d.x; d.fy = d.y;
+}
+
+function dragging(event, d) {
+    d.fx = event.x; d.fy = event.y;
+}
+
+function dragEnd(event, d) {
+    if (!event.active) simulation.alphaTarget(0);
+    d.fx = null; d.fy = null;
+}
+
+init();
+</script>
+</body>
+</html>

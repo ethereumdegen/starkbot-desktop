@@ -1,0 +1,37 @@
+WHITESPACE = _{ " " | "\t" | NEWLINE }
+COMMENT    = _{ "//" ~ (!NEWLINE ~ ANY)* }
+
+// Entry point
+file = { SOI ~ node* ~ EOI }
+
+// Nodes
+node = { for_loop | conditional | widget }
+
+// Widget: name(props) { children }  or  name(props)
+widget = { ident ~ "(" ~ prop_list ~ ")" ~ ("{" ~ node* ~ "}")? }
+
+// @for item in collection { body }
+for_loop = { "@for" ~ ident ~ "in" ~ ident ~ "{" ~ node* ~ "}" }
+
+// @if condition { body } (@else { body })?
+conditional = { "@if" ~ ident ~ "{" ~ node* ~ "}" ~ ("@else" ~ "{" ~ node* ~ "}")? }
+
+// Property list
+prop_list = { (prop ~ ("," ~ prop)*)? }
+
+prop = { key_value | flag }
+
+key_value = { ident ~ "=" ~ value }
+
+flag = { string | ident_path }
+
+// Values
+value = { array | number | string | ident_path }
+
+array  = { "[" ~ number ~ ("," ~ number)* ~ "]" }
+number = @{ "-"? ~ ASCII_DIGIT+ ~ ("." ~ ASCII_DIGIT+)? }
+string = @{ "\"" ~ (!"\"" ~ ANY)* ~ "\"" }
+
+ident_path = @{ ident_inner ~ ("." ~ ident_inner)* }
+ident      = @{ ident_inner }
+ident_inner = _{ (ASCII_ALPHA | "_") ~ (ASCII_ALPHANUMERIC | "_")* }

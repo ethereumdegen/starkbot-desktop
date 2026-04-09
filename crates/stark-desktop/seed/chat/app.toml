@@ -1,0 +1,13 @@
+[app]
+name = "Chat"
+id = "chat"
+version = "1.0.0"
+description = "AI chat assistant"
+
+[agent]
+system_prompt = "You are Starkbot, a helpful AI assistant with tool-calling capabilities. You have access to a unified memory tool. Use `memory` with subcommands: search, get, list, create, delete, neighbors, stats, expand, path, link, unlink, links, merge. You also have bash for shell commands."
+skills = ["skills/general.md"]
+tools = ["web_fetch", "read_file", "bash", "memory", "generate_image", "evolve_logo"]
+
+[ui]
+entry = "ui.stark"

@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Starkbot Skills Graph</title>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #1b1b22;
+    color: #ededf4;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace;
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+}
+
+#sidebar {
+    width: 320px;
+    min-width: 320px;
+    background: #141418;
+    border-right: 1px solid #2a2a35;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+}
+
+#sidebar h1 {
+    font-size: 18px;
+    padding: 16px;
+    color: #5c85fa;
+    border-bottom: 1px solid #2a2a35;
+}
+
+.sidebar-section {
+    padding: 12px 16px;
+    border-bottom: 1px solid #2a2a35;
+}
+
+.sidebar-section h3 {
+    font-size: 12px;
+    text-transform: uppercase;
+    color: #9999aa;
+    margin-bottom: 8px;
+    letter-spacing: 0.5px;
+}
+
+#search-input {
+    width: 100%;
+    padding: 8px 12px;
+    background: #21212a;
+    border: 1px solid #2a2a35;
+    border-radius: 6px;
+    color: #ededf4;
+    font-size: 13px;
+    outline: none;
+}
+#search-input:focus { border-color: #5c85fa; }
+
+#node-detail { display: none; }
+#node-detail .field { margin-bottom: 6px; }
+#node-detail .label { color: #9999aa; font-size: 11px; text-transform: uppercase; }
+#node-detail .value { color: #ededf4; word-break: break-word; }
+
+.legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+    font-size: 12px;
+}
+
+.legend-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.legend-line {
+    width: 20px;
+    height: 3px;
+    border-radius: 2px;
+    flex-shrink: 0;
+}
+
+.toggle-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-size: 12px;
+}
+.toggle-row input { accent-color: #5c85fa; }
+
+#graph-container {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+}
+
+svg { width: 100%; height: 100%; }
+
+.node-label {
+    font-size: 10px;
+    fill: #9999aa;
+    pointer-events: none;
+    text-anchor: middle;
+}
+
+.link { fill: none; }
+.link-dashed { stroke-dasharray: 5,5; }
+
+#tooltip {
+    position: absolute;
+    display: none;
+    background: #21212a;
+    border: 1px solid #2a2a35;
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 12px;
+    pointer-events: none;
+    max-width: 300px;
+    z-index: 10;
+}
+</style>
+</head>
+<body>
+
+<div id="sidebar">
+    <h1>Skills Graph</h1>
+
+    <div class="sidebar-section">
+        <h3>Search</h3>
+        <input type="text" id="search-input" placeholder="Search skills...">
+    </div>
+
+    <div class="sidebar-section">
+        <h3>Stats</h3>
+        <div id="stats-list">Loading...</div>
+    </div>
+
+    <div class="sidebar-section" id="node-detail">
+        <h3>Selected Skill</h3>
+        <div class="field">
+            <div class="label">Name</div>
+            <div class="value" id="detail-name"></div>
+        </div>
+        <div class="field">
+            <div class="label">Description</div>
+            <div class="value" id="detail-desc"></div>
+        </div>
+        <div class="field">
+            <div class="label">Tags</div>
+            <div class="value" id="detail-tags"></div>
+        </div>
+        <div class="field">
+            <div class="label">Enabled</div>
+            <div class="value" id="detail-enabled"></div>
+        </div>
+    </div>
+
+    <div class="sidebar-section">
+        <h3>Edge Types</h3>
+        <div class="legend-item"><span class="legend-line" style="background:#64748b"></span> related</div>
+        <div class="legend-item"><span class="legend-line" style="background:#06b6d4"></span> complement</div>
+        <div class="legend-item"><span class="legend-line" style="background:#f97316"></span> alternative</div>
+        <div class="legend-item"><span class="legend-line" style="background:#a855f7"></span> prerequisite</div>
+        <div class="legend-item"><span class="legend-line" style="background:#eab308"></span> supersedes</div>
+        <div class="legend-item"><span class="legend-line" style="background:#4cc98a;border-style:dashed"></span> category (shared tag)</div>
+    </div>
+
+    <div class="sidebar-section">
+        <h3>Toggles</h3>
+        <div class="toggle-row">
+            <input type="checkbox" id="toggle-category" checked>
+            <label for="toggle-category">Show category edges</label>
+        </div>
+    </div>
+</div>
+
+<div id="graph-container">
+    <svg id="graph-svg"></svg>
+    <div id="tooltip"></div>
+</div>
+
+<script>
+const CATEGORY_COLORS = [
+    '#5c85fa', '#a855f7', '#4cc98a', '#f5b731', '#ef4444',
+    '#06b6d4', '#f97316', '#ec4899', '#14b8a6', '#8b5cf6',
+];
+
+const EDGE_COLORS = {
+    related: '#64748b',
+    complement: '#06b6d4',
+    alternative: '#f97316',
+    prerequisite: '#a855f7',
+    supersedes: '#eab308',
+    category: '#4cc98a',
+};
+
+let simulation, svg, g, linkGroup, nodeGroup, labelGroup;
+let nodes = [], links = [], allLinks = [];
+let showCategoryEdges = true;
+let categoryColorMap = {};
+
+function init() {
+    svg = d3.select('#graph-svg');
+    const container = document.getElementById('graph-container');
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+
+    g = svg.append('g');
+
+    const defs = svg.append('defs');
+    Object.entries(EDGE_COLORS).forEach(([type, color]) => {
+        defs.append('marker')
+            .attr('id', `arrow-${type}`)
+            .attr('viewBox', '0 -5 10 10')
+            .attr('refX', 20)
+            .attr('refY', 0)
+            .attr('markerWidth', 6)
+            .attr('markerHeight', 6)
+            .attr('orient', 'auto')
+            .append('path')
+            .attr('d', 'M0,-5L10,0L0,5')
+            .attr('fill', color);
+    });
+
+    linkGroup = g.append('g').attr('class', 'links');
+    nodeGroup = g.append('g').attr('class', 'nodes');
+    labelGroup = g.append('g').attr('class', 'labels');
+
+    const zoom = d3.zoom()
+        .scaleExtent([0.1, 4])
+        .on('zoom', (event) => g.attr('transform', event.transform));
+    svg.call(zoom);
+
+    simulation = d3.forceSimulation()
+        .force('link', d3.forceLink().id(d => d.id).distance(100))
+        .force('charge', d3.forceManyBody().strength(-300))
+        .force('center', d3.forceCenter(width / 2, height / 2))
+        .force('collision', d3.forceCollide().radius(d => nodeSize(d) + 8));
+
+    loadGraph();
+
+    document.getElementById('search-input').addEventListener('input', onSearch);
+    document.getElementById('toggle-category').addEventListener('change', (e) => {
+        showCategoryEdges = e.target.checked;
+        filterLinks();
+        updateGraph();
+    });
+}
+
+function nodeSize(d) {
+    const assocCount = d.association_count || 0;
+    return 8 + Math.min(assocCount * 2, 12);
+}
+
+function nodeColor(d) {
+    // Color by first tag/category
+    const tag = (d.tags && d.tags[0]) || 'default';
+    if (!categoryColorMap[tag]) {
+        const idx = Object.keys(categoryColorMap).length;
+        categoryColorMap[tag] = CATEGORY_COLORS[idx % CATEGORY_COLORS.length];
+    }
+    return categoryColorMap[tag];
+}
+
+function edgeColor(d) {
+    return EDGE_COLORS[d.type] || '#64748b';
+}
+
+function loadGraph() {
+    fetch('/api/skills/graph')
+        .then(r => r.json())
+        .then(data => {
+            nodes = data.nodes || [];
+            allLinks = data.edges || [];
+
+            // Count associations per node
+            const counts = {};
+            allLinks.forEach(l => {
+                counts[l.source] = (counts[l.source] || 0) + 1;
+                counts[l.target] = (counts[l.target] || 0) + 1;
+            });
+            nodes.forEach(n => n.association_count = counts[n.id] || 0);
+
+            filterLinks();
+            updateGraph();
+
+            document.getElementById('stats-list').innerHTML = `
+                Skills: <span style="color:#5c85fa;font-weight:bold">${nodes.length}</span><br>
+                Associations: <span style="color:#5c85fa;font-weight:bold">${allLinks.length}</span>
+            `;
+        })
+        .catch(e => {
+            console.error('Failed to load skills graph:', e);
+            document.getElementById('stats-list').innerHTML = 'Failed to load';
+        });
+}
+
+function filterLinks() {
+    links = showCategoryEdges
+        ? allLinks
+        : allLinks.filter(l => l.type !== 'category');
+}
+
+function updateGraph() {
+    const link = linkGroup.selectAll('line').data(links, d => `${d.source}-${d.target}-${d.type}`);
+    link.exit().remove();
+    link.enter().append('line')
+        .attr('class', d => 'link' + (d.type === 'category' ? ' link-dashed' : ''))
+        .attr('stroke', edgeColor)
+        .attr('stroke-width', d => 1 + (d.strength || 0.5) * 2)
+        .attr('stroke-opacity', d => d.type === 'category' ? 0.3 : 0.6)
+        .attr('marker-end', d => `url(#arrow-${d.type || 'related'})`);
+
+    const node = nodeGroup.selectAll('circle').data(nodes, d => d.id);
+    node.exit().remove();
+    node.enter().append('circle')
+        .attr('r', nodeSize)
+        .attr('fill', nodeColor)
+        .attr('stroke', '#1b1b22')
+        .attr('stroke-width', 1.5)
+        .attr('cursor', 'pointer')
+        .on('click', (event, d) => selectNode(d))
+        .on('mouseover', (event, d) => showTooltip(event, d))
+        .on('mouseout', hideTooltip)
+        .call(d3.drag()
+            .on('start', dragStart)
+            .on('drag', dragging)
+            .on('end', dragEnd));
+
+    const label = labelGroup.selectAll('text').data(nodes, d => d.id);
+    label.exit().remove();
+    label.enter().append('text')
+        .attr('class', 'node-label')
+        .attr('dy', d => nodeSize(d) + 14)
+        .text(d => d.name || d.id);
+
+    simulation.nodes(nodes).on('tick', () => {
+        linkGroup.selectAll('line')
+            .attr('x1', d => d.source.x).attr('y1', d => d.source.y)
+            .attr('x2', d => d.target.x).attr('y2', d => d.target.y);
+        nodeGroup.selectAll('circle')
+            .attr('cx', d => d.x).attr('cy', d => d.y);
+        labelGroup.selectAll('text')
+            .attr('x', d => d.x).attr('y', d => d.y);
+    });
+    simulation.force('link').links(links);
+    simulation.alpha(1).restart();
+}
+
+function selectNode(d) {
+    nodeGroup.selectAll('circle').attr('stroke', '#1b1b22').attr('stroke-width', 1.5);
+    nodeGroup.selectAll('circle').filter(n => n.id === d.id)
+        .attr('stroke', '#ffdd57').attr('stroke-width', 3);
+
+    const detail = document.getElementById('node-detail');
+    detail.style.display = 'block';
+    document.getElementById('detail-name').textContent = d.name || d.id;
+    document.getElementById('detail-desc').textContent = d.description || '—';
+    document.getElementById('detail-tags').textContent = (d.tags || []).join(', ') || '—';
+    document.getElementById('detail-enabled').textContent = d.enabled !== false ? 'Yes' : 'No';
+}
+
+function showTooltip(event, d) {
+    const tooltip = document.getElementById('tooltip');
+    tooltip.innerHTML = `<strong>${d.name || d.id}</strong><br>${d.description || ''}`;
+    tooltip.style.display = 'block';
+    tooltip.style.left = (event.pageX + 10) + 'px';
+    tooltip.style.top = (event.pageY - 10) + 'px';
+}
+
+function hideTooltip() {
+    document.getElementById('tooltip').style.display = 'none';
+}
+
+function onSearch(e) {
+    const query = e.target.value.toLowerCase();
+    if (!query) {
+        nodeGroup.selectAll('circle').attr('opacity', 1);
+        linkGroup.selectAll('line').attr('opacity', d => d.type === 'category' ? 0.3 : 0.6);
+        labelGroup.selectAll('text').attr('opacity', 1);
+        return;
+    }
+
+    const matchIds = new Set();
+    nodes.forEach(n => {
+        const name = (n.name || '').toLowerCase();
+        const desc = (n.description || '').toLowerCase();
+        const tags = (n.tags || []).join(' ').toLowerCase();
+        if (name.includes(query) || desc.includes(query) || tags.includes(query)) {
+            matchIds.add(n.id);
+        }
+    });
+
+    nodeGroup.selectAll('circle').attr('opacity', d => matchIds.has(d.id) ? 1 : 0.15);
+    labelGroup.selectAll('text').attr('opacity', d => matchIds.has(d.id) ? 1 : 0.1);
+    linkGroup.selectAll('line').attr('opacity', d => {
+        const s = typeof d.source === 'object' ? d.source.id : d.source;
+        const t = typeof d.target === 'object' ? d.target.id : d.target;
+        return (matchIds.has(s) || matchIds.has(t)) ? 0.6 : 0.05;
+    });
+}
+
+function dragStart(event, d) {
+    if (!event.active) simulation.alphaTarget(0.3).restart();
+    d.fx = d.x; d.fy = d.y;
+}
+function dragging(event, d) { d.fx = event.x; d.fy = event.y; }
+function dragEnd(event, d) {
+    if (!event.active) simulation.alphaTarget(0);
+    d.fx = null; d.fy = null;
+}
+
+init();
+</script>
+</body>
+</html>
